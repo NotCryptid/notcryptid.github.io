@@ -447,6 +447,7 @@ body {
   padding: 14px;
   display: flex;
   flex-direction: column;
+  gap: 10px;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
 }
@@ -499,8 +500,16 @@ body {
   display: flex;
   flex-direction: column;
   width: 100%;
-  margin-bottom: 12px;
   animation: msg-in 260ms cubic-bezier(.22, 1, .36, 1) both;
+}
+.msg-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+.msg-wrapper.user .msg-row {
+  justify-content: flex-end;
 }
 @keyframes msg-in {
   from { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.97); }
@@ -562,6 +571,7 @@ body {
   background: linear-gradient(135deg, rgba(147, 51, 234, 0.52), rgba(109, 40, 217, 0.42));
   border: 1px solid rgba(216, 180, 254, 0.24);
   border-bottom-right-radius: 4px;
+  white-space: pre-wrap;
 }
 .msg-wrapper.ai .chat-msg {
   background: rgba(255, 255, 255, 0.08);
@@ -573,19 +583,102 @@ body {
 .msg-actions {
   display: flex;
   gap: 6px;
-  margin-top: 4px;
+  margin-top: 3px;
   padding: 0 4px;
   opacity: 0;
   transition: opacity 0.2s ease;
   align-items: center;
 }
-.msg-wrapper.user .msg-actions { justify-content: flex-end; }
+.msg-wrapper.user .msg-actions {
+  justify-content: flex-end;
+  margin-top: 0;
+  padding: 0;
+  flex-shrink: 0;
+}
 .msg-wrapper.ai .msg-actions   { justify-content: flex-start; }
 
-.msg-wrapper:hover .msg-actions { opacity: 1; }
+.msg-wrapper:hover .msg-actions,
+.msg-wrapper:focus-within .msg-actions { opacity: 1; }
 
 @media (hover: none) {
   .msg-actions { opacity: 1; }
+}
+
+.msg-wrapper.editing .edit-btn-container {
+  display: none;
+}
+.msg-wrapper.editing .chat-msg {
+  width: 100%;
+  max-width: 94%;
+  padding: 8px;
+  background: rgba(18, 12, 32, 0.72);
+  border-color: rgba(192, 132, 252, 0.5);
+  box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.16);
+}
+.msg-edit-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.msg-edit-input {
+  width: 100%;
+  min-height: 24px;
+  max-height: 120px;
+  resize: none;
+  background: transparent;
+  border: none;
+  color: #fff;
+  font-family: inherit;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  padding: 2px 4px;
+  outline: none;
+  overflow-y: auto;
+}
+.msg-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.msg-edit-btn {
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease, opacity 0.16s ease;
+}
+.msg-edit-btn:active {
+  transform: scale(0.95);
+}
+.msg-edit-btn:focus-visible,
+.icon-action-btn:focus-visible {
+  outline: 2px solid rgba(196, 181, 253, 0.85);
+  outline-offset: 2px;
+}
+.msg-edit-btn.cancel {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.82);
+}
+.msg-edit-btn.cancel:hover {
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+}
+.msg-edit-btn.save {
+  background: rgba(168, 85, 247, 0.85);
+  color: #fff;
+}
+.msg-edit-btn.save:hover {
+  background: rgba(192, 132, 252, 0.95);
+}
+.msg-edit-btn.save:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .icon-action-btn {
@@ -892,6 +985,9 @@ function loadSite() {
     function renderMarkdown(text) {
       if (!text || typeof text !== 'string') return '';
       
+      // Normalize line endings, trim leading/trailing whitespace, and collapse excessive blank lines
+      text = text.replace(/\r\n/g, '\n').trim().replace(/\n{3,}/g, '\n\n');
+      
       // Escape HTML
       text = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
       
@@ -971,6 +1067,7 @@ function loadSite() {
     };
     document.addEventListener('keydown', function(e) {
       if (e.key === 'Escape' && !chatUI.classList.contains('chat-hidden') && chatUI.contains(document.activeElement)) {
+        if (chatUI.querySelector('.msg-wrapper.editing')) return;
         setChatHidden(true);
       }
     });
@@ -1407,6 +1504,8 @@ function loadSite() {
     function submitUserMessage(text, attachmentsToSend = []) {
       var emptyState = msgs.querySelector('.chat-empty-state');
       if (emptyState) emptyState.remove();
+      var activeCancelBtn = msgs.querySelector('.msg-wrapper.editing .msg-edit-btn.cancel');
+      if (activeCancelBtn) activeCancelBtn.click();
       lastUserText = text;
       lastAttachments = attachmentsToSend;
       
@@ -1414,6 +1513,9 @@ function loadSite() {
       
       var userWrapper = document.createElement('div');
       userWrapper.className = 'msg-wrapper user';
+
+      var msgRow = document.createElement('div');
+      msgRow.className = 'msg-row';
       
       var userDiv = document.createElement('div');
       userDiv.className = 'chat-msg';
@@ -1434,27 +1536,101 @@ function loadSite() {
         });
         userDiv.appendChild(attContainer);
       }
-
-      userWrapper.appendChild(userDiv);
       
       var actionsContainer = document.createElement('div');
       actionsContainer.className = 'msg-actions edit-btn-container';
       
       var editBtn = document.createElement('button');
+      editBtn.type = 'button';
       editBtn.className = 'icon-action-btn';
       editBtn.title = 'Edit';
+      editBtn.setAttribute('aria-label', 'Edit message');
       editBtn.innerHTML = SVG_EDIT;
-      editBtn.onclick = () => {
-        var newText = prompt("Edit your message:", lastUserText);
-        if (newText !== null && newText.trim() !== '') {
-          lastUserText = newText.trim();
-          textSpan.textContent = lastUserText;
-          triggerAI(lastUserText, lastAttachments, true); 
+
+      function startInlineEdit() {
+        if (userWrapper.classList.contains('editing')) return;
+        userWrapper.classList.add('editing');
+        textSpan.style.display = 'none';
+
+        var editBox = document.createElement('div');
+        editBox.className = 'msg-edit-box';
+
+        var textarea = document.createElement('textarea');
+        textarea.className = 'msg-edit-input';
+        textarea.setAttribute('aria-label', 'Edit message');
+        textarea.rows = 1;
+        textarea.value = lastUserText;
+
+        var editActions = document.createElement('div');
+        editActions.className = 'msg-edit-actions';
+
+        var cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'msg-edit-btn cancel';
+        cancelBtn.textContent = 'Cancel';
+
+        var saveBtn = document.createElement('button');
+        saveBtn.type = 'button';
+        saveBtn.className = 'msg-edit-btn save';
+        saveBtn.textContent = 'Save';
+
+        function autoResize() {
+          textarea.style.height = 'auto';
+          textarea.style.height = Math.min(textarea.scrollHeight, 120) + 'px';
+          saveBtn.disabled = textarea.value.trim() === '';
         }
-      };
+
+        function closeEditor(restoreFocus) {
+          editBox.remove();
+          textSpan.style.display = '';
+          userWrapper.classList.remove('editing');
+          if (restoreFocus && editBtn.isConnected) editBtn.focus({ preventScroll: true });
+        }
+
+        function commitEdit() {
+          var newText = textarea.value.trim();
+          if (!newText) return;
+          lastUserText = newText;
+          textSpan.textContent = lastUserText;
+          closeEditor(false);
+          triggerAI(lastUserText, lastAttachments, true);
+        }
+
+        textarea.addEventListener('input', autoResize);
+        textarea.addEventListener('keydown', function(e) {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            commitEdit();
+          }
+        });
+        editBox.addEventListener('keydown', function(e) {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            closeEditor(true);
+          }
+        });
+        cancelBtn.onclick = function() { closeEditor(true); };
+        saveBtn.onclick = commitEdit;
+
+        editActions.appendChild(cancelBtn);
+        editActions.appendChild(saveBtn);
+        editBox.appendChild(textarea);
+        editBox.appendChild(editActions);
+        userDiv.insertBefore(editBox, textSpan);
+
+        autoResize();
+        textarea.focus({ preventScroll: true });
+        textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+        userWrapper.scrollIntoView({ block: 'nearest' });
+      }
+
+      editBtn.onclick = startInlineEdit;
       
       actionsContainer.appendChild(editBtn);
-      userWrapper.appendChild(actionsContainer);
+      msgRow.appendChild(actionsContainer);
+      msgRow.appendChild(userDiv);
+      userWrapper.appendChild(msgRow);
       
       msgs.appendChild(userWrapper);
       lastUserWrapper = userWrapper;
